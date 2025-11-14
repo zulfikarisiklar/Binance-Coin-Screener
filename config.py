@@ -1,0 +1,60 @@
+"""
+Configuration settings for Binance Q-Learning Market Scanner
+"""
+import os
+
+# Database
+DB_PATH = os.path.join(os.path.dirname(__file__), 'data', 'market_scanner.db')
+
+# Binance API
+BINANCE_API_BASE = "https://fapi.binance.com"
+REQUEST_TIMEOUT = 10
+MAX_RETRIES = 5
+RETRY_DELAY = 2  # seconds
+
+# Market scanning
+SCAN_INTERVAL_MINUTES = 15
+NUM_WORKERS = 20
+MIN_QUOTE_VOLUME = 100000  # 100k USDT
+KLINE_LIMIT = 200
+TIMEFRAME = "15m"
+
+# Q-Learning parameters
+INITIAL_EPSILON = 0.3
+MIN_EPSILON = 0.01
+EPSILON_DECAY = 0.995
+LEARNING_RATE = 0.1
+DISCOUNT_FACTOR = 0.95
+
+# Signal parameters
+MIN_CONFIDENCE = 0.4
+ATR_TARGET_MULTIPLIER = 3.0
+ATR_STOP_MULTIPLIER = 2.0
+
+# Technical indicators
+RSI_PERIOD = 14
+RSI_FAST_PERIOD = 6
+SMA_PERIODS = [20, 50, 200]
+MACD_FAST = 12
+MACD_SLOW = 26
+MACD_SIGNAL = 9
+BOLLINGER_PERIOD = 20
+BOLLINGER_STD = 2
+ADX_PERIOD = 14
+MFI_PERIOD = 14
+STOCH_PERIOD = 14
+CCI_PERIOD = 20
+ATR_PERIOD = 14
+
+# Pattern recognition
+PATTERN_MIN_CONFIDENCE = 0.5
+ELLIOTT_WAVE_WINDOW = 50
+
+# Evaluation
+EVALUATION_WINDOW_HOURS = 24
+MIN_HOLDING_MINUTES = 30
+
+# Reporting
+TOP_SIGNALS_COUNT = 30
+EXTREME_RSI_LOWER = 30
+EXTREME_RSI_UPPER = 70
