@@ -352,7 +352,9 @@ class SignalGenerator:
 
     def format_signal_for_display(self, signal: Dict) -> str:
         """Format signal for human-readable output"""
-        confidence_pct = int(signal['confidence'] * 100)
+        # Validate and clamp confidence to valid range
+        confidence = max(0.0, min(1.0, signal.get('confidence', 0.5)))
+        confidence_pct = int(confidence * 100)
 
         # Map confidence to display range 5-95%
         display_confidence = 5 + (confidence_pct * 0.9)

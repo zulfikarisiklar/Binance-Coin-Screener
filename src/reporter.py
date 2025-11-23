@@ -126,18 +126,20 @@ class Reporter:
     def print_technique_performance(self):
         """Print technique performance statistics"""
         conn = self.db._get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        cursor.execute("""
-            SELECT technique_name, uses, wins, losses, win_rate, confidence_boost
-            FROM technique_stats
-            WHERE uses > 5
-            ORDER BY win_rate DESC
-            LIMIT 20
-        """)
+            cursor.execute("""
+                SELECT technique_name, uses, wins, losses, win_rate, confidence_boost
+                FROM technique_stats
+                WHERE uses > 5
+                ORDER BY win_rate DESC
+                LIMIT 20
+            """)
 
-        techniques = cursor.fetchall()
-        conn.close()
+            techniques = cursor.fetchall()
+        finally:
+            conn.close()
 
         if not techniques:
             return
@@ -161,28 +163,30 @@ class Reporter:
     def print_coin_performance(self, limit: int = 20):
         """Print top/bottom performing coins"""
         conn = self.db._get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        cursor.execute("""
-            SELECT symbol, total_signals, wins, losses, win_rate
-            FROM coin_profiles
-            WHERE total_signals >= 3
-            ORDER BY win_rate DESC
-            LIMIT ?
-        """, (limit,))
+            cursor.execute("""
+                SELECT symbol, total_signals, wins, losses, win_rate
+                FROM coin_profiles
+                WHERE total_signals >= 3
+                ORDER BY win_rate DESC
+                LIMIT ?
+            """, (limit,))
 
-        top_coins = cursor.fetchall()
+            top_coins = cursor.fetchall()
 
-        cursor.execute("""
-            SELECT symbol, total_signals, wins, losses, win_rate
-            FROM coin_profiles
-            WHERE total_signals >= 3
-            ORDER BY win_rate ASC
-            LIMIT ?
-        """, (limit // 2,))
+            cursor.execute("""
+                SELECT symbol, total_signals, wins, losses, win_rate
+                FROM coin_profiles
+                WHERE total_signals >= 3
+                ORDER BY win_rate ASC
+                LIMIT ?
+            """, (limit // 2,))
 
-        bottom_coins = cursor.fetchall()
-        conn.close()
+            bottom_coins = cursor.fetchall()
+        finally:
+            conn.close()
 
         if not top_coins and not bottom_coins:
             return
@@ -222,18 +226,20 @@ class Reporter:
     def print_pattern_performance(self):
         """Print pattern performance statistics"""
         conn = self.db._get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        cursor.execute("""
-            SELECT pattern_name, occurrences, wins, losses, win_rate
-            FROM pattern_stats
-            WHERE occurrences >= 3
-            ORDER BY win_rate DESC
-            LIMIT 20
-        """)
+            cursor.execute("""
+                SELECT pattern_name, occurrences, wins, losses, win_rate
+                FROM pattern_stats
+                WHERE occurrences >= 3
+                ORDER BY win_rate DESC
+                LIMIT 20
+            """)
 
-        patterns = cursor.fetchall()
-        conn.close()
+            patterns = cursor.fetchall()
+        finally:
+            conn.close()
 
         if not patterns:
             return

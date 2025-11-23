@@ -41,10 +41,21 @@ class PredictionEvaluator:
         while self.running:
             try:
                 self.evaluate_predictions()
-                time.sleep(300)  # Evaluate every 5 minutes
+
+                # Sleep with periodic checks for graceful shutdown
+                sleep_interval = 300  # 5 minutes
+                sleep_count = 0
+                while self.running and sleep_count < sleep_interval:
+                    time.sleep(1)
+                    sleep_count += 1
+
             except Exception as e:
                 print(f"Evaluation error: {e}")
-                time.sleep(60)
+                # Sleep with periodic checks for graceful shutdown
+                sleep_count = 0
+                while self.running and sleep_count < 60:
+                    time.sleep(1)
+                    sleep_count += 1
 
     def evaluate_predictions(self):
         """Evaluate all unevaluated predictions"""
@@ -102,7 +113,7 @@ class PredictionEvaluator:
         if 'metadata' in prediction and prediction['metadata']:
             try:
                 metadata = json.loads(prediction['metadata'])
-            except:
+            except (json.JSONDecodeError, ValueError, TypeError):
                 pass
 
         # Get indicators and patterns from signal data if available
@@ -112,13 +123,13 @@ class PredictionEvaluator:
         if 'indicators' in prediction and prediction['indicators']:
             try:
                 indicators_data = json.loads(prediction['indicators'])
-            except:
+            except (json.JSONDecodeError, ValueError, TypeError):
                 pass
 
         if 'patterns' in prediction and prediction['patterns']:
             try:
                 patterns_data = {'pattern_summary': json.loads(prediction['patterns'])}
-            except:
+            except (json.JSONDecodeError, ValueError, TypeError):
                 pass
 
         reward = self.agent.calculate_reward(
@@ -218,63 +229,64 @@ class PredictionEvaluator:
         total = wins + losses
         win_rate = wins / total if total > 0 else 0.0
 
-        # Update in database
+        # Update in database with proper error handling
         conn = self.db._get_connection()
-        cursor = conn.cursor()
-
-        cursor.execute("""
-            UPDATE coin_profiles
-            SET wins = ?, losses = ?, win_rate = ?
-            WHERE symbol = ?
-        """, (wins, losses, win_rate, symbol))
-
-        conn.commit()
-        conn.close()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE coin_profiles
+                SET wins = ?, losses = ?, win_rate = ?
+                WHERE symbol = ?
+            """, (wins, losses, win_rate, symbol))
+            conn.commit()
+        finally:
+            conn.close()
 
     def get_evaluation_stats(self) -> Dict:
         """Get evaluation statistics"""
         conn = self.db._get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        # Total evaluations
-        cursor.execute("""
-            SELECT COUNT(*) as count FROM predictions WHERE eval_time IS NOT NULL
-        """)
-        total_evaluated = cursor.fetchone()['count']
+            # Total evaluations
+            cursor.execute("""
+                SELECT COUNT(*) as count FROM predictions WHERE eval_time IS NOT NULL
+            """)
+            total_evaluated = cursor.fetchone()['count']
 
-        # Win rate
-        cursor.execute("""
-            SELECT
-                SUM(CASE WHEN outcome = 'WIN' THEN 1 ELSE 0 END) as wins,
-                SUM(CASE WHEN outcome = 'LOSS' THEN 1 ELSE 0 END) as losses,
-                AVG(realized_pnl) as avg_pnl
-            FROM predictions
-            WHERE eval_time IS NOT NULL
-        """)
-        row = cursor.fetchone()
-        wins = row['wins'] or 0
-        losses = row['losses'] or 0
-        avg_pnl = row['avg_pnl'] or 0.0
+            # Win rate
+            cursor.execute("""
+                SELECT
+                    SUM(CASE WHEN outcome = 'WIN' THEN 1 ELSE 0 END) as wins,
+                    SUM(CASE WHEN outcome = 'LOSS' THEN 1 ELSE 0 END) as losses,
+                    AVG(realized_pnl) as avg_pnl
+                FROM predictions
+                WHERE eval_time IS NOT NULL
+            """)
+            row = cursor.fetchone()
+            wins = row['wins'] or 0
+            losses = row['losses'] or 0
+            avg_pnl = row['avg_pnl'] or 0.0
 
-        total = wins + losses
-        win_rate = wins / total if total > 0 else 0.0
+            total = wins + losses
+            win_rate = wins / total if total > 0 else 0.0
 
-        # Pending evaluations
-        cursor.execute("""
-            SELECT COUNT(*) as count FROM predictions WHERE eval_time IS NULL
-        """)
-        pending = cursor.fetchone()['count']
+            # Pending evaluations
+            cursor.execute("""
+                SELECT COUNT(*) as count FROM predictions WHERE eval_time IS NULL
+            """)
+            pending = cursor.fetchone()['count']
 
-        conn.close()
-
-        return {
-            'total_evaluated': total_evaluated,
-            'pending_evaluations': pending,
-            'wins': wins,
-            'losses': losses,
-            'win_rate': win_rate,
-            'avg_pnl': avg_pnl
-        }
+            return {
+                'total_evaluated': total_evaluated,
+                'pending_evaluations': pending,
+                'wins': wins,
+                'losses': losses,
+                'win_rate': win_rate,
+                'avg_pnl': avg_pnl
+            }
+        finally:
+            conn.close()
 
     def backfill_evaluations(self):
         """
@@ -286,16 +298,18 @@ class PredictionEvaluator:
         # Get all unevaluated predictions (no time limit)
         with self.lock:
             conn = self.db._get_connection()
-            cursor = conn.cursor()
+            try:
+                cursor = conn.cursor()
 
-            cursor.execute("""
-                SELECT * FROM predictions
-                WHERE eval_time IS NULL
-                AND datetime(entry_time) <= datetime('now', '-' || ? || ' minutes')
-            """, (config.MIN_HOLDING_MINUTES,))
+                cursor.execute("""
+                    SELECT * FROM predictions
+                    WHERE eval_time IS NULL
+                    AND datetime(entry_time) <= datetime('now', '-' || ? || ' minutes')
+                """, (config.MIN_HOLDING_MINUTES,))
 
-            predictions = [dict(row) for row in cursor.fetchall()]
-            conn.close()
+                predictions = [dict(row) for row in cursor.fetchall()]
+            finally:
+                conn.close()
 
             if not predictions:
                 print("No predictions to backfill")

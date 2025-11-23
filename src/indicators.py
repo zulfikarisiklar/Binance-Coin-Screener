@@ -152,8 +152,8 @@ class TechnicalIndicators:
         delta = pd.Series(data).diff()
         gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
         loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
-        rs = gain / loss
-        return (100 - (100 / (1 + rs))).values
+        rs = gain / loss.replace(0, np.nan)  # Avoid division by zero
+        return (100 - (100 / (1 + rs))).fillna(50).values  # Default to 50 when undefined
 
     def _bollinger_bands(self, data: np.ndarray, period: int,
                          std_dev: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -224,8 +224,9 @@ class TechnicalIndicators:
         positive_flow = df['money_flow'].where(df['price_diff'] > 0, 0).rolling(period).sum()
         negative_flow = df['money_flow'].where(df['price_diff'] < 0, 0).rolling(period).sum()
 
-        mfi = 100 - (100 / (1 + positive_flow / negative_flow))
-        return mfi.values
+        # Avoid division by zero
+        mfi = 100 - (100 / (1 + positive_flow / negative_flow.replace(0, np.nan)))
+        return mfi.fillna(50).values  # Default to 50 when undefined
 
     def _stochastic(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
                     period: int) -> Tuple[np.ndarray, np.ndarray]:
@@ -240,7 +241,10 @@ class TechnicalIndicators:
         low_min = df['low'].rolling(window=period).min()
         high_max = df['high'].rolling(window=period).max()
 
-        k = 100 * (df['close'] - low_min) / (high_max - low_min)
+        # Avoid division by zero
+        range_val = high_max - low_min
+        k = 100 * (df['close'] - low_min) / range_val.replace(0, np.nan)
+        k = k.fillna(50)  # Default to 50 when range is zero
         d = k.rolling(window=3).mean()
         return k.values, d.values
 
@@ -262,8 +266,10 @@ class TechnicalIndicators:
         highest_high = df['high'].rolling(window=period).max()
         lowest_low = df['low'].rolling(window=period).min()
 
-        willr = -100 * (highest_high - df['close']) / (highest_high - lowest_low)
-        return willr.values
+        # Avoid division by zero
+        range_val = highest_high - lowest_low
+        willr = -100 * (highest_high - df['close']) / range_val.replace(0, np.nan)
+        return willr.fillna(-50).values  # Default to -50 when range is zero
 
     def _cci(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
              period: int) -> np.ndarray:
@@ -275,8 +281,9 @@ class TechnicalIndicators:
         tp = (high + low + close) / 3
         sma = pd.Series(tp).rolling(window=period).mean()
         mad = pd.Series(tp).rolling(window=period).apply(lambda x: np.abs(x - x.mean()).mean())
-        cci = (tp - sma) / (0.015 * mad)
-        return cci.values
+        # Avoid division by zero
+        cci = (tp - sma) / (0.015 * mad.replace(0, np.nan))
+        return cci.fillna(0).values  # Default to 0 when MAD is zero
 
     def _atr(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
              period: int) -> np.ndarray:
@@ -432,19 +439,27 @@ class TechnicalIndicators:
 
         for key, value in self.indicators.items():
             if isinstance(value, np.ndarray):
-                current[key] = float(value[-1]) if not np.isnan(value[-1]) else 0.0
+                val = value[-1] if len(value) > 0 else 0.0
+                # Validate: replace NaN and inf with 0.0
+                current[key] = float(val) if not (np.isnan(val) or np.isinf(val)) else 0.0
             elif isinstance(value, (int, float)):
-                current[key] = float(value)
+                # Validate: replace NaN and inf with 0.0
+                current[key] = float(value) if not (np.isnan(value) or np.isinf(value)) else 0.0
             elif isinstance(value, dict):
                 current.update(value)
             elif isinstance(value, list):
                 current[key] = value  # Keep lists as-is (e.g., divergences)
 
-        # Add current price data
-        current['close'] = float(self.df['close'].iloc[-1])
-        current['high'] = float(self.df['high'].iloc[-1])
-        current['low'] = float(self.df['low'].iloc[-1])
-        current['volume'] = float(self.df['volume'].iloc[-1])
+        # Add current price data with validation
+        close_val = self.df['close'].iloc[-1]
+        high_val = self.df['high'].iloc[-1]
+        low_val = self.df['low'].iloc[-1]
+        volume_val = self.df['volume'].iloc[-1]
+
+        current['close'] = float(close_val) if not np.isnan(close_val) else 0.0
+        current['high'] = float(high_val) if not np.isnan(high_val) else 0.0
+        current['low'] = float(low_val) if not np.isnan(low_val) else 0.0
+        current['volume'] = float(volume_val) if not np.isnan(volume_val) else 0.0
 
         return current
 

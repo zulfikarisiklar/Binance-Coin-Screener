@@ -392,8 +392,15 @@ class PatternRecognition:
         recent_low = low[-30:]
 
         # Check for relatively flat highs and lows
-        high_range = (recent_high.max() - recent_high.min()) / recent_high.mean()
-        low_range = (recent_low.max() - recent_low.min()) / recent_low.mean()
+        # Avoid division by zero
+        high_mean = recent_high.mean()
+        low_mean = recent_low.mean()
+
+        if high_mean == 0 or low_mean == 0:
+            return None
+
+        high_range = (recent_high.max() - recent_high.min()) / high_mean
+        low_range = (recent_low.max() - recent_low.min()) / low_mean
 
         if high_range < 0.03 and low_range < 0.03:
             return {
