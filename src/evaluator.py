@@ -102,7 +102,7 @@ class PredictionEvaluator:
         if 'metadata' in prediction and prediction['metadata']:
             try:
                 metadata = json.loads(prediction['metadata'])
-            except:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 pass
 
         # Get indicators and patterns from signal data if available
@@ -112,13 +112,13 @@ class PredictionEvaluator:
         if 'indicators' in prediction and prediction['indicators']:
             try:
                 indicators_data = json.loads(prediction['indicators'])
-            except:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 pass
 
         if 'patterns' in prediction and prediction['patterns']:
             try:
                 patterns_data = {'pattern_summary': json.loads(prediction['patterns'])}
-            except:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 pass
 
         reward = self.agent.calculate_reward(

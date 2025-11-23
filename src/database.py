@@ -322,14 +322,21 @@ class Database:
                         last_seen = CURRENT_TIMESTAMP
                 """, (pattern_name,))
             else:
-                # Update win/loss
-                win_col = "wins" if won else "losses"
-                cursor.execute(f"""
-                    UPDATE pattern_stats
-                    SET {win_col} = {win_col} + 1,
-                        win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0)
-                    WHERE pattern_name = ?
-                """, (pattern_name,))
+                # Update win/loss - use conditional logic to avoid SQL injection
+                if won:
+                    cursor.execute("""
+                        UPDATE pattern_stats
+                        SET wins = wins + 1,
+                            win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0)
+                        WHERE pattern_name = ?
+                    """, (pattern_name,))
+                else:
+                    cursor.execute("""
+                        UPDATE pattern_stats
+                        SET losses = losses + 1,
+                            win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0)
+                        WHERE pattern_name = ?
+                    """, (pattern_name,))
 
             conn.commit()
             conn.close()
@@ -348,18 +355,31 @@ class Database:
                         uses = uses + 1
                 """, (technique,))
             else:
-                win_col = "wins" if won else "losses"
-                cursor.execute(f"""
-                    INSERT INTO technique_stats (technique_name, uses, {win_col}, avg_reward)
-                    VALUES (?, 1, 1, ?)
-                    ON CONFLICT(technique_name) DO UPDATE SET
-                        uses = uses + 1,
-                        {win_col} = {win_col} + 1,
-                        avg_reward = (avg_reward * (uses - 1) + ?) / uses,
-                        win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0),
-                        confidence_boost = 1.0 + (win_rate - 0.5) * 0.5,
-                        last_updated = CURRENT_TIMESTAMP
-                """, (technique, reward, reward))
+                # Update win/loss - use conditional logic to avoid SQL injection
+                if won:
+                    cursor.execute("""
+                        INSERT INTO technique_stats (technique_name, uses, wins, avg_reward)
+                        VALUES (?, 1, 1, ?)
+                        ON CONFLICT(technique_name) DO UPDATE SET
+                            uses = uses + 1,
+                            wins = wins + 1,
+                            avg_reward = (avg_reward * (uses - 1) + ?) / uses,
+                            win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0),
+                            confidence_boost = 1.0 + (win_rate - 0.5) * 0.5,
+                            last_updated = CURRENT_TIMESTAMP
+                    """, (technique, reward, reward))
+                else:
+                    cursor.execute("""
+                        INSERT INTO technique_stats (technique_name, uses, losses, avg_reward)
+                        VALUES (?, 1, 1, ?)
+                        ON CONFLICT(technique_name) DO UPDATE SET
+                            uses = uses + 1,
+                            losses = losses + 1,
+                            avg_reward = (avg_reward * (uses - 1) + ?) / uses,
+                            win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0),
+                            confidence_boost = 1.0 + (win_rate - 0.5) * 0.5,
+                            last_updated = CURRENT_TIMESTAMP
+                    """, (technique, reward, reward))
 
             conn.commit()
             conn.close()
