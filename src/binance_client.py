@@ -122,7 +122,7 @@ class BinanceClient:
         try:
             self._request('/fapi/v1/ping')
             return True
-        except:
+        except Exception:
             return False
 
     def get_server_time(self) -> int:

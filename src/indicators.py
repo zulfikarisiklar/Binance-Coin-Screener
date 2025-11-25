@@ -376,17 +376,17 @@ class TechnicalIndicators:
     def _pivot_points(self, high: np.ndarray, low: np.ndarray,
                       close: np.ndarray) -> Dict[str, float]:
         """Calculate pivot points and support/resistance levels"""
-        h = high[-1]
-        l = low[-1]
-        c = close[-1]
+        high_val = high[-1]
+        low_val = low[-1]
+        close_val = close[-1]
 
-        pivot = (h + l + c) / 3
-        r1 = 2 * pivot - l
-        s1 = 2 * pivot - h
-        r2 = pivot + (h - l)
-        s2 = pivot - (h - l)
-        r3 = h + 2 * (pivot - l)
-        s3 = l - 2 * (h - pivot)
+        pivot = (high_val + low_val + close_val) / 3
+        r1 = 2 * pivot - low_val
+        s1 = 2 * pivot - high_val
+        r2 = pivot + (high_val - low_val)
+        s2 = pivot - (high_val - low_val)
+        r3 = high_val + 2 * (pivot - low_val)
+        s3 = low_val - 2 * (high_val - pivot)
 
         return {
             'pivot': pivot,
