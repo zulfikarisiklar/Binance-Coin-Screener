@@ -42,7 +42,7 @@ class BinanceClient:
                     # Client error, don't retry
                     response.raise_for_status()
 
-            except requests.exceptions.RequestException as e:
+            except requests.exceptions.RequestException:
                 if attempt == retries - 1:
                     raise
                 time.sleep(config.RETRY_DELAY * (attempt + 1))

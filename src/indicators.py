@@ -4,7 +4,7 @@ Computes complete indicator stack for market analysis
 """
 import numpy as np
 import pandas as pd
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, List, Tuple
 from scipy.signal import argrelextrema
 import config
 
@@ -48,7 +48,6 @@ class TechnicalIndicators:
         close = self.df['close'].values
         high = self.df['high'].values
         low = self.df['low'].values
-        open_price = self.df['open'].values
         volume = self.df['volume'].values
 
         # Moving averages
@@ -332,7 +331,8 @@ class TechnicalIndicators:
         senkou_b = ((df['high'].rolling(52).max() + df['low'].rolling(52).min()) / 2).shift(26)
 
         # Chikou Span (Lagging Span): Close shifted -26
-        chikou = df['close'].shift(-26)
+        # Note: chikou is calculated but not currently used in return value
+        # chikou = df['close'].shift(-26)
 
         return {
             'ichimoku_tenkan': tenkan.iloc[-1] if not pd.isna(tenkan.iloc[-1]) else close[-1],

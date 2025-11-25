@@ -4,7 +4,7 @@ Candlestick patterns, chart patterns, and Elliott wave approximations
 """
 import numpy as np
 import pandas as pd
-from typing import List, Dict, Tuple, Optional
+from typing import Dict, Optional
 from scipy.signal import argrelextrema
 import config
 
