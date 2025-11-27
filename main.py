@@ -6,8 +6,6 @@ Main entry point
 import sys
 import argparse
 import signal
-import time
-from datetime import datetime
 
 import config
 from src.database import Database
@@ -110,20 +108,20 @@ class MarketScannerApp:
         print("="*80)
 
         q_stats = self.agent.get_statistics()
-        print(f"\nQ-Learning:")
+        print("\nQ-Learning:")
         print(f"  Q-Table Size: {q_stats['q_table_size']:,} states")
         print(f"  Epsilon: {q_stats['epsilon']:.4f}")
         print(f"  Avg Q-Value: {q_stats['avg_q_value']:.2f}")
 
         db_stats = self.db.get_statistics()
-        print(f"\nDatabase:")
+        print("\nDatabase:")
         print(f"  Total Signals: {db_stats['total_signals']:,}")
         print(f"  Evaluated Predictions: {db_stats['evaluated_predictions']:,}")
         print(f"  Tracked Coins: {db_stats['tracked_coins']}")
 
         eval_stats = self.evaluator.get_evaluation_stats()
         if eval_stats['total_evaluated'] > 0:
-            print(f"\nPerformance:")
+            print("\nPerformance:")
             print(f"  Win Rate: {eval_stats['win_rate']*100:.1f}%")
             print(f"  Average P/L: {eval_stats['avg_pnl']*100:.2f}%")
 

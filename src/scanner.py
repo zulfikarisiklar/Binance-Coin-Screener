@@ -192,7 +192,7 @@ class MarketScanner:
                 'market_regime': market_regime
             }
 
-        except Exception as e:
+        except Exception:
             # Silently fail individual symbols to not disrupt scan
             return None
 

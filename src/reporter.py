@@ -2,7 +2,7 @@
 Reporting and visualization system
 Human-readable reports for market scans
 """
-from typing import Dict, List
+from typing import Dict
 from datetime import datetime
 import config
 
@@ -20,7 +20,7 @@ class Reporter:
         print("="*80)
 
         # Summary stats
-        print(f"\n📊 SCAN SUMMARY")
+        print("\n📊 SCAN SUMMARY")
         print(f"   Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"   Symbols Scanned: {scan_summary['symbols_scanned']}")
         print(f"   Signals Generated: {scan_summary['signals_generated']}")
@@ -94,7 +94,7 @@ class Reporter:
                 print(f"   +{len(divergence_symbols)-15} more...")
 
         # Q-Learning stats
-        print(f"\n🧠 Q-LEARNING STATISTICS")
+        print("\n🧠 Q-LEARNING STATISTICS")
         print("-"*80)
         q_stats = self.db.get_statistics()
         print(f"   Q-Table Size: {q_stats['q_table_size']:,} states")
@@ -112,7 +112,7 @@ class Reporter:
         print(" "*25 + "EVALUATION REPORT")
         print("="*80)
 
-        print(f"\n📈 PREDICTION PERFORMANCE")
+        print("\n📈 PREDICTION PERFORMANCE")
         print("-"*80)
         print(f"   Total Evaluated: {stats['total_evaluated']}")
         print(f"   Pending Evaluations: {stats['pending_evaluations']}")
@@ -192,7 +192,7 @@ class Reporter:
         print("="*80)
 
         if top_coins:
-            print(f"\n🏆 TOP PERFORMING COINS")
+            print("\n🏆 TOP PERFORMING COINS")
             print("-"*80)
             print(f"{'Symbol':<12} {'Signals':<10} {'Wins':<6} {'Losses':<8} Win%")
             print("-"*80)
@@ -205,7 +205,7 @@ class Reporter:
                       f"{coin['win_rate']*100:.1f}%")
 
         if bottom_coins:
-            print(f"\n⚠️  BOTTOM PERFORMING COINS")
+            print("\n⚠️  BOTTOM PERFORMING COINS")
             print("-"*80)
             print(f"{'Symbol':<12} {'Signals':<10} {'Wins':<6} {'Losses':<8} Win%")
             print("-"*80)

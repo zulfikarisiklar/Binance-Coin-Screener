@@ -4,8 +4,7 @@ Evaluates historical predictions and updates Q-table
 """
 import time
 import json
-from datetime import datetime, timedelta
-from typing import Dict, List
+from typing import Dict
 from threading import Thread, Lock
 import config
 
@@ -81,7 +80,6 @@ class PredictionEvaluator:
         entry_price = prediction['entry_price']
         target_price = prediction.get('target_price')
         stop_price = prediction.get('stop_price')
-        entry_time = prediction['entry_time']
         state = prediction.get('state')
 
         # Get current price
