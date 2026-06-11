@@ -51,6 +51,8 @@ BINANCE_API_BASE = "https://fapi.binance.com"
 REQUEST_TIMEOUT = _env_float('REQUEST_TIMEOUT', 10)
 MAX_RETRIES = 5
 RETRY_DELAY = 2  # seconds
+BINANCE_VERIFY_SSL = _env_bool('BINANCE_VERIFY_SSL', True)
+BINANCE_CA_BUNDLE = os.getenv('BINANCE_CA_BUNDLE')
 
 # Market scanning
 SCAN_INTERVAL_MINUTES = _env_int('SCAN_INTERVAL_MINUTES', 15)

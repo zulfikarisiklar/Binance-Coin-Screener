@@ -73,6 +73,8 @@ class MarketScannerApp:
         print("Testing Binance API connectivity...")
         if not self.client.ping():
             print("❌ Failed to connect to Binance API")
+            if self.client.last_error:
+                print(f"Reason: {self.client.last_error}")
             return
 
         print("✅ Connected to Binance Futures API\n")
