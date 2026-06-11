@@ -8,6 +8,10 @@ from datetime import datetime, timedelta
 import config
 
 
+class BinanceAPIError(RuntimeError):
+    """Raised when the Binance Futures API request cannot be completed."""
+
+
 class BinanceClient:
     """Robust Binance Futures API client"""
 
@@ -22,8 +26,10 @@ class BinanceClient:
                  retries: int = config.MAX_RETRIES) -> Any:
         """Make API request with retry logic"""
         url = f"{self.base_url}{endpoint}"
+        max_attempts = max(1, retries)
+        last_error = None
 
-        for attempt in range(retries):
+        for attempt in range(max_attempts):
             try:
                 response = self.session.get(
                     url,
@@ -35,19 +41,30 @@ class BinanceClient:
                     return response.json()
                 elif response.status_code == 429:  # Rate limit
                     wait_time = int(response.headers.get('Retry-After', config.RETRY_DELAY * (attempt + 1)))
+                    last_error = BinanceAPIError(
+                        f"Rate limited fetching {endpoint}; retrying in {wait_time}s"
+                    )
                     time.sleep(wait_time)
                 elif response.status_code >= 500:  # Server error
+                    last_error = BinanceAPIError(
+                        f"Server error {response.status_code} fetching {endpoint}"
+                    )
                     time.sleep(config.RETRY_DELAY * (attempt + 1))
                 else:
                     # Client error, don't retry
-                    response.raise_for_status()
+                    raise BinanceAPIError(
+                        f"Client error {response.status_code} fetching {endpoint}: {response.text[:200]}"
+                    )
 
             except requests.exceptions.RequestException as e:
-                if attempt == retries - 1:
-                    raise
+                last_error = e
+                if attempt == max_attempts - 1:
+                    raise BinanceAPIError(f"Request failed fetching {endpoint}: {e}") from e
                 time.sleep(config.RETRY_DELAY * (attempt + 1))
 
-        raise Exception(f"Failed to fetch {endpoint} after {retries} retries")
+        raise BinanceAPIError(
+            f"Failed to fetch {endpoint} after {max_attempts} attempt(s): {last_error}"
+        )
 
     def get_exchange_info(self) -> Dict:
         """Get exchange information (cached for 1 hour)"""
@@ -122,7 +139,7 @@ class BinanceClient:
         try:
             self._request('/fapi/v1/ping')
             return True
-        except:
+        except BinanceAPIError:
             return False
 
     def get_server_time(self) -> int:

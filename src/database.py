@@ -248,9 +248,28 @@ class Database:
             cursor = conn.cursor()
 
             cursor.execute("""
-                SELECT * FROM predictions
-                WHERE eval_time IS NULL
-                AND datetime(entry_time) <= datetime('now', '-' || ? || ' minutes')
+                SELECT
+                    p.id,
+                    p.signal_id,
+                    p.symbol,
+                    p.action,
+                    p.entry_price,
+                    p.target_price,
+                    p.stop_price,
+                    p.entry_time,
+                    p.eval_time,
+                    p.actual_price,
+                    p.realized_pnl,
+                    p.outcome,
+                    p.reward,
+                    p.state,
+                    s.indicators AS signal_indicators,
+                    s.patterns AS signal_patterns,
+                    s.metadata AS signal_metadata
+                FROM predictions p
+                LEFT JOIN signals s ON s.id = p.signal_id
+                WHERE p.eval_time IS NULL
+                AND datetime(replace(p.entry_time, 'T', ' ')) <= datetime('now', 'localtime', '-' || ? || ' minutes')
             """, (config.MIN_HOLDING_MINUTES,))
 
             predictions = [dict(row) for row in cursor.fetchall()]
@@ -258,7 +277,8 @@ class Database:
             return predictions
 
     def update_prediction_outcome(self, pred_id: int, actual_price: float,
-                                   outcome: str, reward: float):
+                                   outcome: str, reward: float,
+                                   realized_pnl: float = 0.0):
         """Update prediction with evaluation results"""
         with self.lock:
             conn = self._get_connection()
@@ -268,10 +288,11 @@ class Database:
                 UPDATE predictions
                 SET eval_time = CURRENT_TIMESTAMP,
                     actual_price = ?,
+                    realized_pnl = ?,
                     outcome = ?,
                     reward = ?
                 WHERE id = ?
-            """, (actual_price, outcome, reward, pred_id))
+            """, (actual_price, realized_pnl, outcome, reward, pred_id))
 
             conn.commit()
             conn.close()
@@ -306,6 +327,34 @@ class Database:
 
             return dict(row) if row else None
 
+    def get_symbol_performance(self, symbol: str) -> Dict[str, Any]:
+        """Get evaluated prediction performance for a symbol."""
+        with self.lock:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+
+            cursor.execute("""
+                SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN outcome = 'WIN' THEN 1 ELSE 0 END) AS wins,
+                    SUM(CASE WHEN outcome = 'LOSS' THEN 1 ELSE 0 END) AS losses,
+                    SUM(CASE WHEN outcome = 'NEUTRAL' THEN 1 ELSE 0 END) AS neutral,
+                    AVG(realized_pnl) AS avg_pnl
+                FROM predictions
+                WHERE symbol = ?
+                AND eval_time IS NOT NULL
+            """, (symbol,))
+
+            row = dict(cursor.fetchone())
+            conn.close()
+
+            wins = row.get('wins') or 0
+            losses = row.get('losses') or 0
+            decided = wins + losses
+            row['win_rate'] = wins / decided if decided else 0.0
+            row['avg_pnl'] = row.get('avg_pnl') or 0.0
+            return row
+
     def update_pattern_stats(self, pattern_name: str, won: bool = None):
         """Update pattern statistics"""
         with self.lock:
@@ -327,7 +376,7 @@ class Database:
                 cursor.execute(f"""
                     UPDATE pattern_stats
                     SET {win_col} = {win_col} + 1,
-                        win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0)
+                        win_rate = CAST(wins AS REAL) / COALESCE(NULLIF(wins + losses, 0), 1)
                     WHERE pattern_name = ?
                 """, (pattern_name,))
 
@@ -356,8 +405,10 @@ class Database:
                         uses = uses + 1,
                         {win_col} = {win_col} + 1,
                         avg_reward = (avg_reward * (uses - 1) + ?) / uses,
-                        win_rate = CAST(wins AS REAL) / NULLIF(wins + losses, 0),
-                        confidence_boost = 1.0 + (win_rate - 0.5) * 0.5,
+                        win_rate = CAST(wins AS REAL) / COALESCE(NULLIF(wins + losses, 0), 1),
+                        confidence_boost = 1.0 + (
+                            (CAST(wins AS REAL) / COALESCE(NULLIF(wins + losses, 0), 1)) - 0.5
+                        ) * 0.5,
                         last_updated = CURRENT_TIMESTAMP
                 """, (technique, reward, reward))
 
@@ -377,7 +428,13 @@ class Database:
             row = cursor.fetchone()
             conn.close()
 
-            return row['confidence_boost'] if row else 1.0
+            if not row or row['confidence_boost'] is None:
+                return 1.0
+
+            try:
+                return float(row['confidence_boost'])
+            except (TypeError, ValueError):
+                return 1.0
 
     def save_scan_summary(self, summary: Dict[str, Any]):
         """Save market scan summary"""

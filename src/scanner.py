@@ -5,12 +5,15 @@ Scans all USDT pairs and generates signals
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, TYPE_CHECKING
 from threading import Lock
 import config
 
 from src.indicators import TechnicalIndicators
 from src.patterns import PatternRecognition
+
+if TYPE_CHECKING:
+    from src.reporter import Reporter
 
 
 class MarketScanner:
@@ -209,18 +212,35 @@ class MarketScanner:
             'metadata': {}
         }
 
-    def continuous_scan(self, interval_minutes: int = config.SCAN_INTERVAL_MINUTES):
+    def continuous_scan(self, interval_minutes: int = config.SCAN_INTERVAL_MINUTES,
+                        reporter: Optional['Reporter'] = None,
+                        warmup_interval: Optional[int] = None,
+                        warmup_scans: int = 0):
         """
         Continuously scan market at specified interval
+        Optionally streams each scan summary through Reporter for on-screen visibility
         """
         self.scan_running = True
         print(f"Starting continuous market scanning every {interval_minutes} minutes")
+
+        if warmup_interval and warmup_scans > 0:
+            print(f"Warmup phase: {warmup_scans} scan(s) at {warmup_interval}-minute interval")
+
         print("Press Ctrl+C to stop\n")
+
+        completed_scans = 0
 
         while self.scan_running:
             try:
                 # Run scan
                 summary = self.scan_market()
+                completed_scans += 1
+
+                if reporter:
+                    try:
+                        reporter.print_scan_report(summary, self)
+                    except Exception as rep_err:
+                        print(f"Reporter error: {rep_err}")
 
                 # Decay epsilon after each scan
                 self.signal_gen.agent.decay_epsilon()
@@ -238,10 +258,17 @@ class MarketScanner:
                     'metadata': {}
                 })
 
+                next_interval = self.get_next_interval(
+                    interval_minutes=interval_minutes,
+                    completed_scans=completed_scans,
+                    warmup_interval=warmup_interval,
+                    warmup_scans=warmup_scans
+                )
+
                 # Wait for next scan
                 if self.scan_running:
-                    print(f"Next scan in {interval_minutes} minutes...")
-                    time.sleep(interval_minutes * 60)
+                    print(f"Next scan in {next_interval} minutes...")
+                    time.sleep(next_interval * 60)
 
             except KeyboardInterrupt:
                 print("\nStopping market scanner...")
@@ -256,6 +283,15 @@ class MarketScanner:
     def stop_scanning(self):
         """Stop continuous scanning"""
         self.scan_running = False
+
+    @staticmethod
+    def get_next_interval(interval_minutes: int, completed_scans: int,
+                          warmup_interval: Optional[int] = None,
+                          warmup_scans: int = 0) -> int:
+        """Return the delay before the next scan."""
+        if warmup_interval and warmup_scans > 0 and completed_scans < warmup_scans:
+            return warmup_interval
+        return interval_minutes
 
     def get_top_signals(self, scan_summary: Dict, limit: int = config.TOP_SIGNALS_COUNT) -> List[Dict]:
         """Get top signals from scan summary sorted by confidence"""

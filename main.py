@@ -19,6 +19,22 @@ from src.scanner import MarketScanner
 from src.reporter import Reporter
 
 
+def positive_int(value: str) -> int:
+    """Argparse type for strictly positive integers."""
+    parsed = int(value)
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
+def non_negative_int(value: str) -> int:
+    """Argparse type for zero or positive integers."""
+    parsed = int(value)
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be zero or a positive integer")
+    return parsed
+
+
 class MarketScannerApp:
     """Main application"""
 
@@ -84,7 +100,12 @@ class MarketScannerApp:
         else:
             # Continuous scanning
             try:
-                self.scanner.continuous_scan(interval_minutes=config.SCAN_INTERVAL_MINUTES)
+                self.scanner.continuous_scan(
+                    interval_minutes=config.SCAN_INTERVAL_MINUTES,
+                    reporter=self.reporter,
+                    warmup_interval=self.args.warmup_interval,
+                    warmup_scans=self.args.warmup_scans
+                )
             except KeyboardInterrupt:
                 print("\nStopping...")
 
@@ -152,6 +173,12 @@ Examples:
 
   # Custom scan interval (30 minutes)
   python main.py --interval 30
+
+  # Evaluate with quick scans before reverting to default
+  python main.py --warmup-interval 5 --warmup-scans 3
+
+  # Show a plain-language best signal and performance summary
+  python main.py --summary
         """
     )
 
@@ -175,9 +202,22 @@ Examples:
 
     parser.add_argument(
         '--interval',
-        type=int,
+        type=positive_int,
         default=config.SCAN_INTERVAL_MINUTES,
         help=f'Scan interval in minutes (default: {config.SCAN_INTERVAL_MINUTES})'
+    )
+
+    parser.add_argument(
+        '--warmup-interval',
+        type=positive_int,
+        help='Optional warmup scan interval in minutes before returning to the main cadence'
+    )
+
+    parser.add_argument(
+        '--warmup-scans',
+        type=non_negative_int,
+        default=0,
+        help='Number of scans to run at the warmup interval (default: 0)'
     )
 
     parser.add_argument(
@@ -186,7 +226,16 @@ Examples:
         help='Display statistics and exit'
     )
 
+    parser.add_argument(
+        '--summary',
+        action='store_true',
+        help='Display a plain-language best signal and performance summary, then exit'
+    )
+
     args = parser.parse_args()
+
+    if args.warmup_scans > 0 and args.warmup_interval is None:
+        parser.error('--warmup-scans requires --warmup-interval')
 
     # Handle reset data
     if args.reset_data:
@@ -222,6 +271,13 @@ Examples:
         reporter.print_technique_performance()
         reporter.print_coin_performance()
         reporter.print_pattern_performance()
+        return
+
+    # Handle plain-language summary
+    if args.summary:
+        db = Database()
+        reporter = Reporter(db)
+        reporter.print_plain_summary()
         return
 
     # Run application

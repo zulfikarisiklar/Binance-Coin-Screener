@@ -4,7 +4,6 @@ Evaluates historical predictions and updates Q-table
 """
 import time
 import json
-from datetime import datetime, timedelta
 from typing import Dict, List
 from threading import Thread, Lock
 import config
@@ -81,7 +80,6 @@ class PredictionEvaluator:
         entry_price = prediction['entry_price']
         target_price = prediction.get('target_price')
         stop_price = prediction.get('stop_price')
-        entry_time = prediction['entry_time']
         state = prediction.get('state')
 
         # Get current price
@@ -99,26 +97,26 @@ class PredictionEvaluator:
         # Calculate reward
         # Parse metadata from prediction if available
         metadata = {'symbol': symbol}
-        if 'metadata' in prediction and prediction['metadata']:
+        if prediction.get('signal_metadata'):
             try:
-                metadata = json.loads(prediction['metadata'])
-            except:
-                pass
+                metadata = json.loads(prediction['signal_metadata'])
+            except (TypeError, json.JSONDecodeError):
+                metadata = {'symbol': symbol}
 
         # Get indicators and patterns from signal data if available
         indicators_data = {}
         patterns_data = {}
 
-        if 'indicators' in prediction and prediction['indicators']:
+        if prediction.get('signal_indicators'):
             try:
-                indicators_data = json.loads(prediction['indicators'])
-            except:
+                indicators_data = json.loads(prediction['signal_indicators'])
+            except (TypeError, json.JSONDecodeError):
                 pass
 
-        if 'patterns' in prediction and prediction['patterns']:
+        if prediction.get('signal_patterns'):
             try:
-                patterns_data = {'pattern_summary': json.loads(prediction['patterns'])}
-            except:
+                patterns_data = {'pattern_summary': json.loads(prediction['signal_patterns'])}
+            except (TypeError, json.JSONDecodeError):
                 pass
 
         reward = self.agent.calculate_reward(
@@ -132,7 +130,7 @@ class PredictionEvaluator:
 
         # Update database
         self.db.update_prediction_outcome(
-            prediction['id'], current_price, outcome, reward
+            prediction['id'], current_price, outcome, reward, realized_pnl
         )
 
         # Update technique statistics
@@ -289,9 +287,28 @@ class PredictionEvaluator:
             cursor = conn.cursor()
 
             cursor.execute("""
-                SELECT * FROM predictions
-                WHERE eval_time IS NULL
-                AND datetime(entry_time) <= datetime('now', '-' || ? || ' minutes')
+                SELECT
+                    p.id,
+                    p.signal_id,
+                    p.symbol,
+                    p.action,
+                    p.entry_price,
+                    p.target_price,
+                    p.stop_price,
+                    p.entry_time,
+                    p.eval_time,
+                    p.actual_price,
+                    p.realized_pnl,
+                    p.outcome,
+                    p.reward,
+                    p.state,
+                    s.indicators AS signal_indicators,
+                    s.patterns AS signal_patterns,
+                    s.metadata AS signal_metadata
+                FROM predictions p
+                LEFT JOIN signals s ON s.id = p.signal_id
+                WHERE p.eval_time IS NULL
+                AND datetime(replace(p.entry_time, 'T', ' ')) <= datetime('now', 'localtime', '-' || ? || ' minutes')
             """, (config.MIN_HOLDING_MINUTES,))
 
             predictions = [dict(row) for row in cursor.fetchall()]

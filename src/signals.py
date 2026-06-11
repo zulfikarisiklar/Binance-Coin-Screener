@@ -57,6 +57,21 @@ class SignalGenerator:
         # Identify techniques used (for reward calculation)
         techniques_used = self._identify_techniques(indicators, patterns)
 
+        if config.STRICT_SIGNAL_FILTERS:
+            passes_gate, rejection_reason = self._passes_quality_gate(
+                symbol=symbol,
+                action=action,
+                confidence=confidence,
+                indicators=indicators,
+                patterns=patterns,
+                entry_price=current_price,
+                target_price=target_price,
+                stop_price=stop_price,
+                techniques_used=techniques_used
+            )
+            if not passes_gate:
+                return None
+
         # Build signal
         signal = {
             'symbol': symbol,
@@ -73,6 +88,17 @@ class SignalGenerator:
                 'stoch_k': indicators.get('stoch_k'),
                 'kdj_j': indicators.get('kdj_j'),
                 'adx': indicators.get('adx'),
+                'plus_di': indicators.get('plus_di'),
+                'minus_di': indicators.get('minus_di'),
+                'aroon_osc': indicators.get('aroon_osc'),
+                'sar': indicators.get('sar'),
+                'linearreg_slope': indicators.get('linearreg_slope'),
+                'obv_slope': indicators.get('obv_slope'),
+                'natr': indicators.get('natr'),
+                'ppo': indicators.get('ppo'),
+                'trix': indicators.get('trix'),
+                'ultosc': indicators.get('ultosc'),
+                'cmo': indicators.get('cmo'),
                 'mfi': indicators.get('mfi'),
                 'bb_position': indicators.get('bb_position'),
                 'volume_ratio': indicators.get('volume_ratio'),
@@ -108,55 +134,12 @@ class SignalGenerator:
         Calculate confidence score (0-1) for signal
         Combines multiple factors with weighted scoring
         """
-        confidence = 0.5  # Base confidence
+        confidence = 0.35  # Base confidence; earned confirmation raises it.
 
-        # 1. RSI contribution (20% weight)
-        rsi = indicators.get('rsi', 50)
-        if action == 'LONG':
-            if rsi < 30:
-                confidence += 0.15
-            elif rsi < 40:
-                confidence += 0.08
-            elif rsi > 60:
-                confidence -= 0.05
-        else:  # SHORT
-            if rsi > 70:
-                confidence += 0.15
-            elif rsi > 60:
-                confidence += 0.08
-            elif rsi < 40:
-                confidence -= 0.05
+        if config.USE_LEGACY_OSCILLATOR_SCORING:
+            confidence += self._legacy_oscillator_score(action, indicators)
 
-        # 2. Stochastic + KDJ (15% weight)
-        stoch_k = indicators.get('stoch_k', 50)
-        kdj_j = indicators.get('kdj_j', 50)
-
-        if action == 'LONG':
-            if stoch_k < 20 or kdj_j < 0:
-                confidence += 0.12
-            elif stoch_k < 30:
-                confidence += 0.06
-        else:  # SHORT
-            if stoch_k > 80 or kdj_j > 100:
-                confidence += 0.12
-            elif stoch_k > 70:
-                confidence += 0.06
-
-        # 3. MACD alignment (10% weight)
-        macd_hist = indicators.get('macd_hist', 0)
-        if (action == 'LONG' and macd_hist > 0) or (action == 'SHORT' and macd_hist < 0):
-            confidence += 0.08
-        else:
-            confidence -= 0.03
-
-        # 4. Volume anomaly (8% weight)
-        volume_ratio = indicators.get('volume_ratio', 1.0)
-        if volume_ratio > 2:
-            confidence += 0.08
-        elif volume_ratio > 1.5:
-            confidence += 0.04
-
-        # 5. Pattern clusters (15% weight)
+        # 1. Pattern clusters, but only modest weight.
         pattern_summary = patterns.get('pattern_summary', {})
         total_patterns = pattern_summary.get('total_patterns', 0)
 
@@ -172,37 +155,26 @@ class SignalGenerator:
                  (action == 'SHORT' and bull_signals > bear_signals):
                 confidence -= 0.08
 
-        # 6. Divergences (12% weight)
+        # 2. Divergences are useful, but not decisive alone.
         divergences = indicators.get('divergences', [])
         if action == 'LONG' and 'bullish_divergence' in divergences:
-            confidence += 0.12
-        elif action == 'SHORT' and 'bearish_divergence' in divergences:
-            confidence += 0.12
-
-        # 7. Trend strength (ADX) (10% weight)
-        adx = indicators.get('adx', 20)
-        if adx > 25:
             confidence += 0.08
-        elif adx > 20:
-            confidence += 0.04
-        else:
-            confidence -= 0.02  # Weak trend
+        elif action == 'SHORT' and 'bearish_divergence' in divergences:
+            confidence += 0.08
 
-        # 8. Bollinger position (5% weight)
-        bb_position = indicators.get('bb_position', 0.5)
-        if action == 'LONG' and bb_position < 0.2:
-            confidence += 0.05
-        elif action == 'SHORT' and bb_position > 0.8:
-            confidence += 0.05
+        # 3. Directional confirmation from less crowded trend/flow features.
+        confirmation = self._direction_confirmation_score(action, indicators)
+        confidence += min(0.32, confirmation * 0.055)
 
-        # 9. MFI (5% weight)
-        mfi = indicators.get('mfi', 50)
-        if action == 'LONG' and mfi < 20:
-            confidence += 0.05
-        elif action == 'SHORT' and mfi > 80:
-            confidence += 0.05
+        # 4. Penalize chop and excessive volatility.
+        adx = indicators.get('adx', 20)
+        natr = indicators.get('natr', 0)
+        if adx < 16:
+            confidence -= 0.08
+        if natr > 8:
+            confidence -= 0.08
 
-        # 10. Technique historical performance
+        # 5. Historical technique performance.
         techniques = self._identify_techniques(indicators, patterns)
         technique_boost = 1.0
 
@@ -212,7 +184,10 @@ class SignalGenerator:
 
         confidence *= technique_boost
 
-        # 11. Coin historical performance
+        conflict_count = self._direction_conflict_count(action, indicators, patterns)
+        confidence -= min(0.25, conflict_count * 0.08)
+
+        # 6. Coin historical performance.
         coin_profile = self.db.get_coin_profile(metadata.get('symbol', ''))
         if coin_profile:
             win_rate = coin_profile.get('win_rate', 0.5)
@@ -225,6 +200,162 @@ class SignalGenerator:
         confidence = max(0.0, min(1.0, confidence))
 
         return confidence
+
+    @staticmethod
+    def _legacy_oscillator_score(action: str, indicators: Dict) -> float:
+        """Optional classic RSI/Stoch/KDJ/MACD/Bollinger scoring."""
+        score = 0.0
+        rsi = indicators.get('rsi', 50)
+        stoch_k = indicators.get('stoch_k', 50)
+        kdj_j = indicators.get('kdj_j', 50)
+        macd_hist = indicators.get('macd_hist', 0)
+        bb_position = indicators.get('bb_position', 0.5)
+        mfi = indicators.get('mfi', 50)
+
+        if action == 'LONG':
+            if rsi < 30:
+                score += 0.08
+            if stoch_k < 20 or kdj_j < 0:
+                score += 0.06
+            if macd_hist > 0:
+                score += 0.04
+            if bb_position < 0.2:
+                score += 0.03
+            if mfi < 20:
+                score += 0.03
+        elif action == 'SHORT':
+            if rsi > 70:
+                score += 0.08
+            if stoch_k > 80 or kdj_j > 100:
+                score += 0.06
+            if macd_hist < 0:
+                score += 0.04
+            if bb_position > 0.8:
+                score += 0.03
+            if mfi > 80:
+                score += 0.03
+
+        return score
+
+    @staticmethod
+    def _direction_confirmation_score(action: str, indicators: Dict) -> int:
+        """Count directional confirmations from trend, volume, and momentum indicators."""
+        close = indicators.get('close', 0)
+        plus_di = indicators.get('plus_di', 25)
+        minus_di = indicators.get('minus_di', 25)
+        aroon_osc = indicators.get('aroon_osc', 0)
+        sar = indicators.get('sar', close)
+        linearreg_slope = indicators.get('linearreg_slope', 0)
+        obv_slope = indicators.get('obv_slope', 0)
+        ppo = indicators.get('ppo', 0)
+        trix = indicators.get('trix', 0)
+
+        checks = []
+        if action == 'LONG':
+            checks = [
+                plus_di > minus_di * 1.1,
+                aroon_osc > 35,
+                close > sar,
+                linearreg_slope > 0,
+                obv_slope > 0,
+                ppo > 0,
+                trix > 0,
+            ]
+        elif action == 'SHORT':
+            checks = [
+                minus_di > plus_di * 1.1,
+                aroon_osc < -35,
+                close < sar,
+                linearreg_slope < 0,
+                obv_slope < 0,
+                ppo < 0,
+                trix < 0,
+            ]
+
+        return sum(bool(check) for check in checks)
+
+    @classmethod
+    def _direction_conflict_count(cls, action: str, indicators: Dict, patterns: Dict) -> int:
+        """Count obvious conflicts between selected action and indicator direction."""
+        divergences = indicators.get('divergences', [])
+        rsi = indicators.get('rsi', 50)
+        stoch_k = indicators.get('stoch_k', 50)
+        plus_di = indicators.get('plus_di', 25)
+        minus_di = indicators.get('minus_di', 25)
+        aroon_osc = indicators.get('aroon_osc', 0)
+        close = indicators.get('close', 0)
+        sar = indicators.get('sar', close)
+        linearreg_slope = indicators.get('linearreg_slope', 0)
+        pattern_summary = patterns.get('pattern_summary', {})
+        bull_signals = pattern_summary.get('bullish_signals', 0)
+        bear_signals = pattern_summary.get('bearish_signals', 0)
+
+        if action == 'LONG':
+            checks = [
+                'bearish_divergence' in divergences,
+                rsi > 72,
+                stoch_k > 88,
+                bear_signals > bull_signals,
+                minus_di > plus_di * 1.2,
+                aroon_osc < -50,
+                close < sar,
+                linearreg_slope < 0,
+            ]
+        elif action == 'SHORT':
+            checks = [
+                'bullish_divergence' in divergences,
+                rsi < 28,
+                stoch_k < 12,
+                bull_signals > bear_signals,
+                plus_di > minus_di * 1.2,
+                aroon_osc > 50,
+                close > sar,
+                linearreg_slope > 0,
+            ]
+        else:
+            checks = [True]
+
+        return sum(bool(check) for check in checks)
+
+    def _passes_quality_gate(self, symbol: str, action: str, confidence: float,
+                             indicators: Dict, patterns: Dict, entry_price: float,
+                             target_price: float, stop_price: float,
+                             techniques_used: list) -> tuple:
+        """Reject signals with weak structure or poor symbol history."""
+        if confidence < config.MIN_CONFIDENCE:
+            return False, 'confidence_below_minimum'
+
+        risk_reward = self._risk_reward(entry_price, target_price, stop_price)
+        if risk_reward < config.MIN_RISK_REWARD:
+            return False, 'risk_reward_too_low'
+
+        if len(techniques_used) < config.MIN_SIGNAL_CONFLUENCE:
+            return False, 'not_enough_confluence'
+
+        confirmations = self._direction_confirmation_score(action, indicators)
+        if confirmations < config.MIN_SIGNAL_CONFLUENCE:
+            return False, 'not_enough_direction_confirmation'
+
+        if self._direction_conflict_count(action, indicators, patterns) > 1:
+            return False, 'direction_conflict'
+
+        performance = self.db.get_symbol_performance(symbol)
+        if performance.get('total', 0) >= config.SYMBOL_PERFORMANCE_MIN_EVALUATIONS:
+            if performance.get('win_rate', 0.0) < config.SYMBOL_PERFORMANCE_MIN_WIN_RATE:
+                return False, 'symbol_win_rate_too_low'
+            if performance.get('avg_pnl', 0.0) < config.SYMBOL_PERFORMANCE_MIN_AVG_PNL:
+                return False, 'symbol_avg_pnl_too_low'
+
+        return True, None
+
+    @staticmethod
+    def _risk_reward(entry_price: float, target_price: float, stop_price: float) -> float:
+        """Calculate reward/risk ratio."""
+        reward = abs(target_price - entry_price)
+        risk = abs(entry_price - stop_price)
+        if risk <= 0:
+            return 0.0
+        return reward / risk
 
     def _check_extreme_conditions(self, indicators: Dict, patterns: Dict) -> Optional[str]:
         """
@@ -309,24 +440,33 @@ class SignalGenerator:
         """Identify which techniques contributed to the signal"""
         techniques = []
 
-        rsi = indicators.get('rsi', 50)
-        if rsi < 30 or rsi > 70:
-            techniques.append('rsi_extreme')
+        if config.USE_LEGACY_OSCILLATOR_SCORING:
+            rsi = indicators.get('rsi', 50)
+            if rsi < 30 or rsi > 70:
+                techniques.append('rsi_extreme')
 
-        stoch_k = indicators.get('stoch_k', 50)
-        if stoch_k < 20 or stoch_k > 80:
-            techniques.append('stochastic_extreme')
+            stoch_k = indicators.get('stoch_k', 50)
+            if stoch_k < 20 or stoch_k > 80:
+                techniques.append('stochastic_extreme')
 
-        kdj_j = indicators.get('kdj_j', 50)
-        if kdj_j < 0 or kdj_j > 100:
-            techniques.append('kdj_extreme')
+            kdj_j = indicators.get('kdj_j', 50)
+            if kdj_j < 0 or kdj_j > 100:
+                techniques.append('kdj_extreme')
+
+            macd_hist = indicators.get('macd_hist', 0)
+            if abs(macd_hist) > 0:
+                techniques.append('macd_trend')
+
+            bb_position = indicators.get('bb_position', 0.5)
+            if bb_position < 0.2 or bb_position > 0.8:
+                techniques.append('bollinger_extreme')
+
+            mfi = indicators.get('mfi', 50)
+            if mfi < 20 or mfi > 80:
+                techniques.append('mfi_extreme')
 
         if indicators.get('divergences'):
             techniques.append('divergence')
-
-        macd_hist = indicators.get('macd_hist', 0)
-        if abs(macd_hist) > 0:
-            techniques.append('macd_trend')
 
         pattern_summary = patterns.get('pattern_summary', {})
         if pattern_summary.get('total_patterns', 0) > 0:
@@ -340,13 +480,27 @@ class SignalGenerator:
         if adx > 25:
             techniques.append('strong_trend')
 
-        bb_position = indicators.get('bb_position', 0.5)
-        if bb_position < 0.2 or bb_position > 0.8:
-            techniques.append('bollinger_extreme')
+        plus_di = indicators.get('plus_di', 25)
+        minus_di = indicators.get('minus_di', 25)
+        if abs(plus_di - minus_di) > 5:
+            techniques.append('directional_movement')
 
-        mfi = indicators.get('mfi', 50)
-        if mfi < 20 or mfi > 80:
-            techniques.append('mfi_extreme')
+        aroon_osc = indicators.get('aroon_osc', 0)
+        if abs(aroon_osc) > 50:
+            techniques.append('aroon_trend')
+
+        close = indicators.get('close', 0)
+        sar = indicators.get('sar', close)
+        if close != sar:
+            techniques.append('parabolic_sar')
+
+        linearreg_slope = indicators.get('linearreg_slope', 0)
+        if abs(linearreg_slope) > 0:
+            techniques.append('linearreg_slope')
+
+        obv_slope = indicators.get('obv_slope', 0)
+        if abs(obv_slope) > 0:
+            techniques.append('obv_flow')
 
         return techniques
 

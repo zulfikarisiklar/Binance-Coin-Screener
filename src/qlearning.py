@@ -74,12 +74,30 @@ class QLearningAgent:
 
         # ADX trend strength
         adx = indicators.get('adx', 20)
+        plus_di = indicators.get('plus_di', 25)
+        minus_di = indicators.get('minus_di', 25)
         if adx > 25:
             state_components.append('strong_trend')
         elif adx > 20:
             state_components.append('moderate_trend')
         else:
             state_components.append('weak_trend')
+
+        if plus_di > minus_di * 1.1:
+            state_components.append('di_bullish')
+        elif minus_di > plus_di * 1.1:
+            state_components.append('di_bearish')
+        else:
+            state_components.append('di_neutral')
+
+        # Aroon trend timing
+        aroon_osc = indicators.get('aroon_osc', 0)
+        if aroon_osc > 50:
+            state_components.append('aroon_bullish')
+        elif aroon_osc < -50:
+            state_components.append('aroon_bearish')
+        else:
+            state_components.append('aroon_neutral')
 
         # MFI
         mfi = indicators.get('mfi', 50)
@@ -115,12 +133,18 @@ class QLearningAgent:
 
         # Volume
         volume_ratio = indicators.get('volume_ratio', 1.0)
+        obv_slope = indicators.get('obv_slope', 0)
         if volume_ratio > 2:
             state_components.append('volume_spike')
         elif volume_ratio > 1.2:
             state_components.append('volume_high')
         else:
             state_components.append('volume_normal')
+
+        if obv_slope > 0:
+            state_components.append('obv_accumulation')
+        elif obv_slope < 0:
+            state_components.append('obv_distribution')
 
         # Divergences
         divergences = indicators.get('divergences', [])
@@ -153,6 +177,19 @@ class QLearningAgent:
             state_components.append('cci_oversold')
         elif cci > 100:
             state_components.append('cci_overbought')
+
+        # SAR and regression trend
+        sar = indicators.get('sar', close)
+        linearreg_slope = indicators.get('linearreg_slope', 0)
+        if close > sar:
+            state_components.append('sar_bullish')
+        elif close < sar:
+            state_components.append('sar_bearish')
+
+        if linearreg_slope > 0:
+            state_components.append('slope_bullish')
+        elif linearreg_slope < 0:
+            state_components.append('slope_bearish')
 
         # Create state string
         state_str = '|'.join(sorted(state_components))
@@ -197,37 +234,76 @@ class QLearningAgent:
         """
         score = 0.0
 
-        # RSI signals
         rsi = indicators.get('rsi', 50)
-        if rsi < 30:
-            score += 2
-        elif rsi > 70:
-            score -= 2
-        elif rsi < 40:
-            score += 1
-        elif rsi > 60:
-            score -= 1
-
-        # MACD
         macd_hist = indicators.get('macd_hist', 0)
-        if macd_hist > 0:
+
+        # Directional movement confirms trend direction
+        plus_di = indicators.get('plus_di', 25)
+        minus_di = indicators.get('minus_di', 25)
+        if plus_di > minus_di * 1.1:
+            score += 1.2
+        elif minus_di > plus_di * 1.1:
+            score -= 1.2
+
+        # Aroon and SAR timing
+        aroon_osc = indicators.get('aroon_osc', 0)
+        if aroon_osc > 50:
             score += 1
-        else:
+        elif aroon_osc < -50:
             score -= 1
 
-        # Stochastic
-        stoch_k = indicators.get('stoch_k', 50)
-        if stoch_k < 20:
-            score += 1.5
-        elif stoch_k > 80:
-            score -= 1.5
+        close = indicators.get('close', 0)
+        sar = indicators.get('sar', close)
+        if close > sar:
+            score += 0.8
+        elif close < sar:
+            score -= 0.8
 
-        # KDJ extreme levels
-        kdj_j = indicators.get('kdj_j', 50)
-        if kdj_j < 0:
-            score += 2
-        elif kdj_j > 100:
-            score -= 2
+        linearreg_slope = indicators.get('linearreg_slope', 0)
+        if linearreg_slope > 0:
+            score += 0.7
+        elif linearreg_slope < 0:
+            score -= 0.7
+
+        obv_slope = indicators.get('obv_slope', 0)
+        if obv_slope > 0:
+            score += 0.8
+        elif obv_slope < 0:
+            score -= 0.8
+
+        ppo = indicators.get('ppo', 0)
+        trix = indicators.get('trix', 0)
+        if ppo > 0:
+            score += 0.5
+        elif ppo < 0:
+            score -= 0.5
+        if trix > 0:
+            score += 0.5
+        elif trix < 0:
+            score -= 0.5
+
+        if config.USE_LEGACY_OSCILLATOR_SCORING:
+            if rsi < 30:
+                score += 1
+            elif rsi > 70:
+                score -= 1
+
+            if macd_hist > 0:
+                score += 0.5
+            elif macd_hist < 0:
+                score -= 0.5
+
+            stoch_k = indicators.get('stoch_k', 50)
+            if stoch_k < 20:
+                score += 0.8
+            elif stoch_k > 80:
+                score -= 0.8
+
+            kdj_j = indicators.get('kdj_j', 50)
+            if kdj_j < 0:
+                score += 0.8
+            elif kdj_j > 100:
+                score -= 0.8
 
         # Divergences
         divergences = indicators.get('divergences', [])
@@ -242,15 +318,14 @@ class QLearningAgent:
         bear_signals = pattern_summary.get('bearish_signals', 0)
         score += (bull_signals - bear_signals) * 0.5
 
-        # MFI
-        mfi = indicators.get('mfi', 50)
-        if mfi < 20:
-            score += 1
-        elif mfi > 80:
-            score -= 1
+        if config.USE_LEGACY_OSCILLATOR_SCORING:
+            mfi = indicators.get('mfi', 50)
+            if mfi < 20:
+                score += 0.6
+            elif mfi > 80:
+                score -= 0.6
 
         # Trend alignment
-        close = indicators.get('close', 0)
         sma_20 = indicators.get('sma_20', close)
         sma_50 = indicators.get('sma_50', close)
 

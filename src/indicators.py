@@ -38,7 +38,7 @@ class TechnicalIndicators:
 
         # Convert to numeric
         for col in ['open', 'high', 'low', 'close', 'volume', 'quote_volume']:
-            df[col] = pd.to_numeric(df[col], errors='coerce')
+            df[col] = pd.to_numeric(df[col], errors='coerce').astype(float)
 
         df['open_time'] = pd.to_datetime(df['open_time'], unit='ms')
         return df
@@ -79,6 +79,16 @@ class TechnicalIndicators:
 
         # ADX
         self.indicators['adx'] = self._adx(high, low, close, config.ADX_PERIOD)
+        self.indicators['plus_di'] = self._plus_di(high, low, close, config.ADX_PERIOD)
+        self.indicators['minus_di'] = self._minus_di(high, low, close, config.ADX_PERIOD)
+
+        # Trend timing and stop/trend overlays
+        aroon_down, aroon_up = self._aroon(high, low, config.AROON_PERIOD)
+        self.indicators['aroon_down'] = aroon_down
+        self.indicators['aroon_up'] = aroon_up
+        self.indicators['aroon_osc'] = self._aroon_osc(high, low, config.AROON_PERIOD)
+        self.indicators['sar'] = self._sar(high, low)
+        self.indicators['linearreg_slope'] = self._linearreg_slope(close, config.LINEARREG_PERIOD)
 
         # MFI
         self.indicators['mfi'] = self._mfi(high, low, close, volume, config.MFI_PERIOD)
@@ -102,10 +112,15 @@ class TechnicalIndicators:
 
         # ATR
         self.indicators['atr'] = self._atr(high, low, close, config.ATR_PERIOD)
+        self.indicators['natr'] = self._natr(high, low, close, config.ATR_PERIOD)
 
         # Momentum & Change
         self.indicators['momentum'] = self._momentum(close, 10)
         self.indicators['roc'] = self._roc(close, 12)
+        self.indicators['ppo'] = self._ppo(close)
+        self.indicators['trix'] = self._trix(close, config.TRIX_PERIOD)
+        self.indicators['ultosc'] = self._ultosc(high, low, close)
+        self.indicators['cmo'] = self._cmo(close, config.CMO_PERIOD)
         self.indicators['pct_change'] = ((close[-1] - close[-20]) / close[-20] * 100
                                          if len(close) >= 20 else 0)
 
@@ -130,6 +145,8 @@ class TechnicalIndicators:
         self.indicators['volume_sma'] = self._sma(volume, 20)
         self.indicators['volume_ratio'] = (volume[-1] / self.indicators['volume_sma'][-1]
                                            if self.indicators['volume_sma'][-1] > 0 else 1.0)
+        self.indicators['obv'] = self._obv(close, volume)
+        self.indicators['obv_slope'] = self._linearreg_slope(self.indicators['obv'], config.LINEARREG_PERIOD)
 
     def _sma(self, data: np.ndarray, period: int) -> np.ndarray:
         """Simple Moving Average"""
@@ -207,6 +224,51 @@ class TechnicalIndicators:
 
         # Fallback simplified implementation
         return np.full_like(close, 25.0)  # Neutral default
+
+    def _plus_di(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
+                 period: int) -> np.ndarray:
+        """Plus Directional Indicator"""
+        if TALIB_AVAILABLE:
+            return talib.PLUS_DI(high, low, close, timeperiod=period)
+        return np.full_like(close, 25.0)
+
+    def _minus_di(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
+                  period: int) -> np.ndarray:
+        """Minus Directional Indicator"""
+        if TALIB_AVAILABLE:
+            return talib.MINUS_DI(high, low, close, timeperiod=period)
+        return np.full_like(close, 25.0)
+
+    def _aroon(self, high: np.ndarray, low: np.ndarray,
+               period: int) -> Tuple[np.ndarray, np.ndarray]:
+        """Aroon down/up"""
+        if TALIB_AVAILABLE:
+            return talib.AROON(high, low, timeperiod=period)
+        return np.full_like(high, 50.0), np.full_like(high, 50.0)
+
+    def _aroon_osc(self, high: np.ndarray, low: np.ndarray,
+                   period: int) -> np.ndarray:
+        """Aroon oscillator"""
+        if TALIB_AVAILABLE:
+            return talib.AROONOSC(high, low, timeperiod=period)
+        return np.zeros_like(high)
+
+    def _sar(self, high: np.ndarray, low: np.ndarray) -> np.ndarray:
+        """Parabolic SAR"""
+        if TALIB_AVAILABLE:
+            return talib.SAR(high, low)
+        return (high + low) / 2
+
+    def _linearreg_slope(self, data: np.ndarray, period: int) -> np.ndarray:
+        """Linear regression slope"""
+        if TALIB_AVAILABLE:
+            return talib.LINEARREG_SLOPE(data, timeperiod=period)
+
+        series = pd.Series(data)
+        return series.rolling(period).apply(
+            lambda values: np.polyfit(np.arange(len(values)), values, 1)[0],
+            raw=True
+        ).values
 
     def _mfi(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
              volume: np.ndarray, period: int) -> np.ndarray:
@@ -293,6 +355,14 @@ class TechnicalIndicators:
         atr = tr.rolling(window=period).mean()
         return atr.values
 
+    def _natr(self, high: np.ndarray, low: np.ndarray, close: np.ndarray,
+              period: int) -> np.ndarray:
+        """Normalized Average True Range"""
+        if TALIB_AVAILABLE:
+            return talib.NATR(high, low, close, timeperiod=period)
+        atr = self._atr(high, low, close, period)
+        return np.divide(atr, close, out=np.zeros_like(atr), where=close != 0) * 100
+
     def _momentum(self, data: np.ndarray, period: int) -> np.ndarray:
         """Momentum"""
         if TALIB_AVAILABLE:
@@ -308,6 +378,53 @@ class TechnicalIndicators:
         series = pd.Series(data)
         roc = ((series - series.shift(period)) / series.shift(period)) * 100
         return roc.values
+
+    def _ppo(self, data: np.ndarray) -> np.ndarray:
+        """Percentage Price Oscillator"""
+        if TALIB_AVAILABLE:
+            return talib.PPO(data, fastperiod=config.MACD_FAST, slowperiod=config.MACD_SLOW)
+        ema_fast = self._ema(data, config.MACD_FAST)
+        ema_slow = self._ema(data, config.MACD_SLOW)
+        return np.divide(ema_fast - ema_slow, ema_slow, out=np.zeros_like(data), where=ema_slow != 0) * 100
+
+    def _trix(self, data: np.ndarray, period: int) -> np.ndarray:
+        """Triple-smoothed EMA momentum"""
+        if TALIB_AVAILABLE:
+            return talib.TRIX(data, timeperiod=period)
+        ema1 = pd.Series(data).ewm(span=period, adjust=False).mean()
+        ema2 = ema1.ewm(span=period, adjust=False).mean()
+        ema3 = ema2.ewm(span=period, adjust=False).mean()
+        return ema3.pct_change().fillna(0).values * 100
+
+    def _ultosc(self, high: np.ndarray, low: np.ndarray, close: np.ndarray) -> np.ndarray:
+        """Ultimate Oscillator"""
+        if TALIB_AVAILABLE:
+            return talib.ULTOSC(high, low, close)
+        return np.full_like(close, 50.0)
+
+    def _cmo(self, data: np.ndarray, period: int) -> np.ndarray:
+        """Chande Momentum Oscillator"""
+        if TALIB_AVAILABLE:
+            return talib.CMO(data, timeperiod=period)
+        delta = pd.Series(data).diff()
+        gains = delta.where(delta > 0, 0).rolling(period).sum()
+        losses = (-delta.where(delta < 0, 0)).rolling(period).sum()
+        return ((gains - losses) / (gains + losses) * 100).fillna(0).values
+
+    def _obv(self, close: np.ndarray, volume: np.ndarray) -> np.ndarray:
+        """On Balance Volume"""
+        if TALIB_AVAILABLE:
+            return talib.OBV(close, volume)
+
+        obv = np.zeros_like(close)
+        for i in range(1, len(close)):
+            if close[i] > close[i - 1]:
+                obv[i] = obv[i - 1] + volume[i]
+            elif close[i] < close[i - 1]:
+                obv[i] = obv[i - 1] - volume[i]
+            else:
+                obv[i] = obv[i - 1]
+        return obv
 
     def _volatility(self, data: np.ndarray, period: int) -> float:
         """Calculate volatility (standard deviation of returns)"""
